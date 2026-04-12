@@ -22,6 +22,34 @@ Create detailed Product Requirements Documents optimized for AI agent execution 
 
 ---
 
+## Update Mode (updating an existing PRD)
+
+If the user provides an existing PRD **and** additional requirements, operate in update mode:
+
+The PRD is the single source of truth for the product. It must always reflect the full current specification. Do not create a separate PRD file for additions.
+
+1. Read the existing PRD file to understand the full current specification
+2. Check completed tasks if available (e.g. `br list --status closed` or `bd list --status closed`) to understand what has been implemented
+3. Ask clarifying questions only about the **new or changed** requirements
+4. Produce a complete updated PRD that:
+   - Retains all existing stories (completed or not)
+   - Appends new stories, numbered after the highest existing story number (e.g. if existing PRD ends at US-005, start at US-006)
+   - Updates any stories whose spec has changed, noting the change clearly
+   - Carries over the Quality Gates section unchanged unless the user says otherwise
+5. Overwrite the existing PRD file with the updated content
+6. Report to the user: which stories were added, which were changed, and which were left untouched
+
+**Checklist for update mode:**
+- [ ] Existing PRD has been read in full
+- [ ] Completed tasks have been checked (via tracker CLI if available)
+- [ ] All existing stories are preserved
+- [ ] New story IDs do not collide with existing ones
+- [ ] Any spec conflicts are resolved and reported to the user
+- [ ] Quality Gates section is carried over (or updated if requested)
+- [ ] Existing PRD file is overwritten (not a new file created)
+
+---
+
 ## Step 1: Clarifying Questions (Iterative)
 
 Ask questions one set at a time. Each answer should inform your next questions. Focus on:

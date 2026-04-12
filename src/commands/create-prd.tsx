@@ -6,11 +6,11 @@
 
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readdir, readFile, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join, resolve } from "node:path";
 import { PrdChatApp } from "../tui/components/PrdChatApp.js";
-import type { PrdCreationResult } from "../tui/components/PrdChatApp.js";
+import type { PrdCreationResult, ExistingPrd } from "../tui/components/PrdChatApp.js";
 import { loadStoredConfig, requireSetup } from "../config/index.js";
 import { getAgentRegistry } from "../plugins/agents/registry.js";
 import { registerBuiltinAgents } from "../plugins/agents/builtin/index.js";
@@ -159,6 +159,29 @@ async function getAgent(agentName?: string): Promise<AgentPlugin | null> {
 }
 
 /**
+ * Scan the output directory for existing PRD markdown files.
+ * Returns an empty array if the directory doesn't exist or has no PRDs.
+ */
+async function findExistingPrds(dir: string): Promise<ExistingPrd[]> {
+  try {
+    const entries = await readdir(dir);
+    const prdFiles = entries.filter(
+      (f) => f.startsWith("prd-") && f.endsWith(".md"),
+    );
+    const results = await Promise.all(
+      prdFiles.map(async (name) => {
+        const path = join(dir, name);
+        const content = await readFile(path, "utf-8");
+        return { name, path, content };
+      }),
+    );
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Run the AI-powered chat mode for PRD creation.
  * Returns the creation result if successful, or null if cancelled.
  */
@@ -241,6 +264,12 @@ async function runChatMode(
     }
   }
 
+  // Scan for existing PRDs in output directory
+  const existingPrds = await findExistingPrds(join(cwd, outputDir));
+  if (existingPrds.length > 0) {
+    console.log(`✓ Found ${existingPrds.length} existing PRD${existingPrds.length > 1 ? 's' : ''}`);
+  }
+
   console.log("");
 
   // Create renderer and render the chat app
@@ -304,6 +333,7 @@ async function runChatMode(
         prdSkill={parsedArgs.prdSkill}
         prdSkillSource={parsedArgs.prdSkillSource}
         trackerLabels={parsedArgs.trackerLabels}
+        existingPrds={existingPrds}
         onComplete={handleComplete}
         onCancel={handleCancel}
         onError={handleError}

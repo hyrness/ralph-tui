@@ -58,6 +58,18 @@ export interface PrdCreationResult {
   selectedTracker?: 'json' | 'beads' | null;
 }
 
+/**
+ * An existing PRD file found in the output directory.
+ */
+export interface ExistingPrd {
+  /** Filename (e.g. "prd-my-feature.md") */
+  name: string;
+  /** Absolute path to the file */
+  path: string;
+  /** Full file content */
+  content: string;
+}
+
 export interface PrdChatAppProps {
   /** Agent plugin to use for generating responses */
   agent: AgentPlugin;
@@ -77,6 +89,9 @@ export interface PrdChatAppProps {
 
   /** Labels to apply to created beads issues (from config trackerOptions) */
   trackerLabels?: string[];
+
+  /** Existing PRDs found in the output directory — triggers select phase */
+  existingPrds?: ExistingPrd[];
 
   /** Callback when PRD is successfully generated */
   onComplete: (result: PrdCreationResult) => Promise<void>;
@@ -101,6 +116,43 @@ const WELCOME_MESSAGE: ChatMessage = {
 What feature would you like to build? Describe it in a few sentences, and I'll ask clarifying questions to understand your needs.`,
   timestamp: new Date(),
 };
+
+/**
+ * Build the selection message shown when existing PRDs are found.
+ */
+function buildSelectMessage(existingPrds: ExistingPrd[]): ChatMessage {
+  const options = existingPrds
+    .map((p, i) => `  [${i + 2}] Update: ${p.name}`)
+    .join('\n');
+  return {
+    role: 'assistant',
+    content: `Found ${existingPrds.length} existing PRD${existingPrds.length > 1 ? 's' : ''}. What would you like to do?
+
+  [1] Create new PRD
+${options}
+
+Press a number key to select.`,
+    timestamp: new Date(),
+  };
+}
+
+/**
+ * Build the initial messages for update mode (existing PRD selected).
+ */
+function buildUpdateMessages(prd: ExistingPrd): ChatMessage[] {
+  return [
+    {
+      role: 'user',
+      content: `I want to update this existing PRD:\n\n${prd.content}`,
+      timestamp: new Date(),
+    },
+    {
+      role: 'assistant',
+      content: `I've loaded **${prd.name}**. What would you like to add or change? I'll update the PRD and save it to the same file.`,
+      timestamp: new Date(),
+    },
+  ];
+}
 
 /**
  * Tracker option for task generation
@@ -335,6 +387,7 @@ export function PrdChatApp({
   prdSkill,
   prdSkillSource,
   trackerLabels,
+  existingPrds,
   onComplete,
   onCancel,
   onError,
@@ -344,8 +397,10 @@ export function PrdChatApp({
   // Copy feedback message state (auto-dismissed after 2s)
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
-  // Phase: 'chat' for PRD generation, 'review' for tracker selection
-  const [phase, setPhase] = useState<'chat' | 'review'>('chat');
+  // Phase: 'select' for choosing existing/new, 'chat' for generation, 'review' for tracker selection
+  const [phase, setPhase] = useState<'select' | 'chat' | 'review'>(
+    existingPrds && existingPrds.length > 0 ? 'select' : 'chat',
+  );
 
   // PRD data (set when PRD is detected)
   const [prdContent, setPrdContent] = useState<string | null>(null);
@@ -353,7 +408,11 @@ export function PrdChatApp({
   const [featureName, setFeatureName] = useState<string | null>(null);
 
   // Chat state
-  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    existingPrds && existingPrds.length > 0
+      ? [buildSelectMessage(existingPrds)]
+      : [WELCOME_MESSAGE],
+  );
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState('');
@@ -850,6 +909,25 @@ Read the PRD and create the appropriate tasks.${labelsInstruction}`;
         return;
       }
 
+      // In select phase, handle number keys for PRD selection
+      if (phase === 'select' && key.sequence) {
+        const keyNum = parseInt(key.sequence, 10);
+        if (!isNaN(keyNum)) {
+          if (keyNum === 1) {
+            // Create new PRD
+            setPhase('chat');
+            setMessages([WELCOME_MESSAGE]);
+            return;
+          }
+          if (existingPrds && keyNum >= 2 && keyNum <= existingPrds.length + 1) {
+            const prd = existingPrds[keyNum - 2];
+            setMessages(buildUpdateMessages(prd));
+            setPhase('chat');
+            return;
+          }
+        }
+      }
+
       // In review phase, handle number keys for tracker selection
       if (phase === 'review' && key.sequence) {
         const keyNum = key.sequence;
@@ -1008,7 +1086,9 @@ Read the PRD and create the appropriate tasks.${labelsInstruction}`;
   const hint =
     phase === 'review'
       ? '[1] JSON  [2] Beads  [3] Done  [Enter] Chat  [Esc] Finish'
-      : '[Enter] Send  [Shift+Enter/Ctrl+J] Newline  [Esc] Cancel';
+      : phase === 'select'
+        ? `[1] New  [2${existingPrds && existingPrds.length > 1 ? `-${existingPrds.length + 1}` : ''}] Update existing`
+        : '[Enter] Send  [Shift+Enter/Ctrl+J] Newline  [Esc] Cancel';
 
   // In review phase, show split pane
   if (phase === 'review' && prdContent && prdPath) {
@@ -1084,7 +1164,7 @@ Read the PRD and create the appropriate tasks.${labelsInstruction}`;
         streamingSegments={streamingSegments}
         inputPlaceholder="Describe your feature..."
         error={error}
-        inputEnabled={!isLoading && !showQuitConfirm}
+        inputEnabled={phase !== 'select' && !isLoading && !showQuitConfirm}
         hint={hint}
         agentName={agent.meta.name}
         onSubmit={sendMessage}
