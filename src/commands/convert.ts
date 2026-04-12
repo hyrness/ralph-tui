@@ -260,14 +260,15 @@ async function fileExists(path: string): Promise<boolean> {
 }
 
 /**
- * Execute a bd command and return the output.
+ * Execute a beads CLI command and return the output.
  */
-async function execBd(
+async function execBeads(
+  cli: 'bd' | 'br',
   args: string[],
   cwd?: string
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve) => {
-    const proc = spawn('bd', args, {
+    const proc = spawn(cli, args, {
       cwd,
       env: { ...process.env },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -295,6 +296,7 @@ async function execBd(
   });
 }
 
+
 /**
  * Result of beads conversion.
  */
@@ -313,8 +315,10 @@ async function convertToBeads(
   parsed: import('../prd/parser.js').ParsedPrd,
   labels: string[],
   verbose: boolean,
-  prdPath?: string
+  prdPath?: string,
+  cli: 'bd' | 'br' = 'bd'
 ): Promise<BeadsConversionResult> {
+  const exec = (args: string[], cwd?: string) => execBeads(cli, args, cwd);
   const storyIds: string[] = [];
 
   // Ensure 'ralph' label is always included
@@ -339,10 +343,10 @@ async function convertToBeads(
   }
 
   if (verbose) {
-    console.log(`  bd ${epicArgs.join(' ')}`);
+    console.log(`  ${cli} ${epicArgs.join(' ')}`);
   }
 
-  const epicResult = await execBd(epicArgs);
+  const epicResult = await exec(epicArgs);
 
   if (epicResult.exitCode !== 0) {
     return {
@@ -383,10 +387,10 @@ async function convertToBeads(
     ];
 
     if (verbose) {
-      console.log(`  bd ${storyArgs.join(' ')}`);
+      console.log(`  ${cli} ${storyArgs.join(' ')}`);
     }
 
-    const storyResult = await execBd(storyArgs);
+    const storyResult = await exec(storyArgs);
 
     if (storyResult.exitCode !== 0) {
       printError(`Failed to create story ${story.id}: ${storyResult.stderr || storyResult.stdout}`);
@@ -420,10 +424,10 @@ async function convertToBeads(
           const depArgs = ['dep', 'add', currentBeadId, depBeadId];
 
           if (verbose) {
-            console.log(`  bd ${depArgs.join(' ')}`);
+            console.log(`  ${cli} ${depArgs.join(' ')}`);
           }
 
-          const depResult = await execBd(depArgs);
+          const depResult = await exec(depArgs);
 
           if (depResult.exitCode !== 0) {
             if (verbose) {
@@ -443,12 +447,13 @@ async function convertToBeads(
     printInfo('No dependencies created (may have been specified but not found)');
   }
 
-  // Step 4: Run bd sync
-  printInfo('Running bd sync...');
-  const syncResult = await execBd(['sync']);
+  // Step 4: Run sync
+  const syncArgs = cli === 'br' ? ['sync', '--flush-only'] : ['sync'];
+  printInfo(`Running ${cli} sync...`);
+  const syncResult = await exec(syncArgs);
 
   if (syncResult.exitCode !== 0) {
-    printError(`bd sync failed: ${syncResult.stderr || syncResult.stdout}`);
+    printError(`${cli} sync failed: ${syncResult.stderr || syncResult.stdout}`);
     // Don't fail the whole operation for a sync failure
   } else {
     printSuccess('Synced beads with git');
@@ -971,11 +976,15 @@ async function executeBeadsConversion(
   verbose: boolean,
   prdPath?: string
 ): Promise<void> {
-  // Check that beads is available
-  const { exitCode, stderr } = await execBd(['--version']);
+  // Determine which CLI to use based on config tracker setting
+  const storedConfigForCli = await loadStoredConfig();
+  const cli: 'bd' | 'br' = storedConfigForCli.tracker === 'beads-rust' ? 'br' : 'bd';
+
+  // Check that beads CLI is available
+  const { exitCode, stderr } = await execBeads(cli, ['--version']);
   if (exitCode !== 0) {
-    printError(`bd command not available: ${stderr}`);
-    printInfo('Make sure beads is installed and the bd command is in your PATH');
+    printError(`${cli} command not available: ${stderr}`);
+    printInfo(`Make sure beads is installed and the ${cli} command is in your PATH`);
     process.exit(1);
   }
 
@@ -997,7 +1006,7 @@ async function executeBeadsConversion(
 
   // Perform the conversion
   console.log();
-  const result = await convertToBeads(parsed, labels, verbose, prdPath);
+  const result = await convertToBeads(parsed, labels, verbose, prdPath, cli);
 
   if (!result.success) {
     printError(result.error || 'Conversion failed');
