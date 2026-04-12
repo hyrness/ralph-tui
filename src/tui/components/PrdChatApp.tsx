@@ -110,6 +110,10 @@ interface TrackerOption {
   name: string;
   skillPrompt: string;
   available: boolean;
+  /** Override the loading status text (defaults to "Creating <name> tasks...") */
+  loadingText?: string;
+  /** Override the user-facing selection message (defaults to "Create <name> tasks") */
+  userMessage?: string;
 }
 
 /**
@@ -200,6 +204,15 @@ Transform any complex PRD structure (phases, milestones, etc.) into a FLAT list 
     },
     {
       key: '2',
+      name: 'Verify with Alloy',
+      skillPrompt:
+        'Use the ralph-tui-alloy skill to verify this PRD for logical consistency before creating tasks.',
+      available: true,
+      loadingText: 'Verifying PRD with Alloy...',
+      userMessage: 'Verify PRD with Alloy',
+    },
+    {
+      key: '3',
       name: 'Beads issues',
       skillPrompt:
         'Convert this PRD to beads using the ralph-tui-create-beads skill.',
@@ -481,6 +494,7 @@ export function PrdChatApp({
 
         // Add tracker options message
         const availableOptions = trackerOptions.filter((t) => t.available);
+        const doneKey = String(availableOptions.length + 1);
         const optionsText = availableOptions
           .map((t) => `  [${t.key}] ${t.name}`)
           .join('\n');
@@ -492,7 +506,7 @@ export function PrdChatApp({
 Would you like me to create tasks from this PRD?
 
 ${optionsText}
-  [3] Done - I'll create tasks later
+  [${doneKey}] Done - I'll create tasks later
 
 Press a number key to select, or continue chatting.`,
           timestamp: new Date(),
@@ -530,19 +544,21 @@ Press a number key to select, or continue chatting.`,
         return;
       }
 
-      // Record which tracker format was selected
-      const format = option.key === '1' ? 'json' : 'beads';
-      setSelectedTrackerFormat(format as 'json' | 'beads');
+      // Record which tracker format was selected (not applicable for Alloy verification)
+      const format = option.key === '1' ? 'json' : option.key === '3' ? 'beads' : null;
+      if (format) {
+        setSelectedTrackerFormat(format);
+      }
 
       setIsLoading(true);
       setStreamingChunk('');
       setStreamingSegments([]);
-      setLoadingStatus(`Creating ${option.name} tasks...`);
+      setLoadingStatus(option.loadingText ?? `Creating ${option.name} tasks...`);
 
       // Add user selection message
       const userMsg: ChatMessage = {
         role: 'user',
-        content: `Create ${option.name} tasks`,
+        content: option.userMessage ?? `Create ${option.name} tasks`,
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, userMsg]);
@@ -853,16 +869,15 @@ Read the PRD and create the appropriate tasks.${labelsInstruction}`;
       // In review phase, handle number keys for tracker selection
       if (phase === 'review' && key.sequence) {
         const keyNum = key.sequence;
-        if (keyNum === '1' || keyNum === '2') {
-          const option = trackerOptions.find(
-            (t) => t.key === keyNum && t.available,
-          );
-          if (option) {
-            void handleTrackerSelect(option);
-            return;
-          }
+        const availableOptions = trackerOptions.filter((t) => t.available);
+        const doneKey = String(availableOptions.length + 1);
+
+        const option = availableOptions.find((t) => t.key === keyNum);
+        if (option) {
+          void handleTrackerSelect(option);
+          return;
         }
-        if (keyNum === '3') {
+        if (keyNum === doneKey) {
           // Done - complete and exit
           if (prdPath && featureName) {
             void runOnComplete({

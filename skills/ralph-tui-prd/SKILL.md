@@ -188,6 +188,57 @@ The PRD will be executed by AI coding agents via ralph-tui. Therefore:
 
 ---
 
+## After PRD Output: Verify Consistency with Alloy
+
+Before creating the worktree, verify the PRD is internally consistent using the `ralph-tui-alloy` skill.
+
+Invoke the skill:
+```
+/ralph-tui-alloy tasks/prd-<feature-name>.md
+```
+
+- If verification **passes** → proceed to Create a Git Worktree (next section)
+- If verification **fails** → report the contradictions to the user, revise the PRD, then re-verify
+
+---
+
+## After Verification: Create a Git Worktree
+
+After Alloy verification passes, create a git worktree for this epic so work proceeds on an isolated branch.
+
+**Steps:**
+
+1. Derive a branch name from the feature name:
+   - Lowercase, spaces → hyphens, alphanumeric and hyphens only
+   - Prefix with `ralph/`
+   - Example: "Dark Mode for Ralph TUI" → `ralph/dark-mode-for-ralph-tui`
+
+2. Create the worktree as a sibling of the project directory (following ralph-tui convention):
+   ```bash
+   # From the project root
+   BRANCH="ralph/<feature-name>"
+   WORKTREE="../.ralph-worktrees/$(basename $PWD)/$BRANCH"
+   git worktree add -b "$BRANCH" "$WORKTREE"
+   ```
+
+3. Report the worktree path to the user:
+   ```
+   Worktree created: ../.ralph-worktrees/<project>/<branch>
+   Branch: ralph/<feature-name>
+
+   Next steps:
+     cd <worktree-path>
+     ralph-tui convert --to beads ./tasks/prd-<feature-name>.md
+     ralph-tui run
+   ```
+
+**Notes:**
+- If a worktree for this branch already exists (resuming work), skip creation and report the existing path
+- If `git worktree add` fails (e.g. branch already exists without a worktree), try `git worktree add "$WORKTREE" "$BRANCH"` without `-b`
+- The worktree is intentionally left after ralph-tui finishes — the human merges it when ready
+
+---
+
 ## Example Conversation Flow
 
 **User:** Create a PRD for adding dark mode to the TUI
