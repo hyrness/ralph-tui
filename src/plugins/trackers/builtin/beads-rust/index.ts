@@ -183,6 +183,16 @@ function mapPriority(priority: number): TaskPriority {
 }
 
 /**
+ * Parse br JSON output which may be an array or an object with an "issues" field.
+ */
+function parseBrJson(stdout: string): BrTaskJson[] {
+  const parsed = JSON.parse(stdout);
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed.issues)) return parsed.issues;
+  return [];
+}
+
+/**
  * Convert a BrTaskJson object to TrackerTask.
  */
 function brTaskToTask(task: BrTaskJson): TrackerTask {
@@ -370,7 +380,7 @@ export class BeadsRustTrackerPlugin extends BaseTrackerPlugin {
 
     let tasksJson: BrTaskJson[];
     try {
-      tasksJson = JSON.parse(stdout) as BrTaskJson[];
+      tasksJson = parseBrJson(stdout);
     } catch (err) {
       console.error('Failed to parse br list output:', err);
       return [];
@@ -424,7 +434,7 @@ export class BeadsRustTrackerPlugin extends BaseTrackerPlugin {
 
     let tasksJson: BrTaskJson[];
     try {
-      tasksJson = JSON.parse(stdout) as BrTaskJson[];
+      tasksJson = parseBrJson(stdout);
     } catch (err) {
       console.error('Failed to parse br list --type epic output:', err);
       return [];
@@ -453,7 +463,7 @@ export class BeadsRustTrackerPlugin extends BaseTrackerPlugin {
 
     let tasksJson: BrTaskJson[];
     try {
-      tasksJson = JSON.parse(stdout) as BrTaskJson[];
+      tasksJson = parseBrJson(stdout);
     } catch (err) {
       console.error('Failed to parse br show output:', err);
       return undefined;
@@ -636,7 +646,7 @@ export class BeadsRustTrackerPlugin extends BaseTrackerPlugin {
 
     let tasksJson: BrTaskJson[];
     try {
-      tasksJson = JSON.parse(stdout) as BrTaskJson[];
+      tasksJson = parseBrJson(stdout);
     } catch (err) {
       console.error('Failed to parse br ready output:', err);
       return undefined;
